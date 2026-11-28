@@ -1,0 +1,160 @@
+:root {
+  --bg: #8c1c2e;
+  --gold: linear-gradient(160deg, #fbe39a, #dcae45 55%, #a87b22);
+  --num: #6b0f20;
+  --rim: rgba(120, 70, 0, .75);
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 16px;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+/* ---------- grid: 5 columns, last row of 4 centered ---------- */
+.calendar {
+  container-type: inline-size;
+  width: min(100%, 82svh, 560px);
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2.6cqw;
+}
+
+/* ---------- tile (Cranberry Gold, double rim) ---------- */
+.tile {
+  grid-column: span 2;
+  aspect-ratio: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  font: 600 6.4cqw/1 Georgia, "Times New Roman", serif;
+  letter-spacing: -.02em;
+  color: var(--num);
+  background: var(--gold);
+  border: .05em solid var(--rim);
+  border-radius: 22%;
+  box-shadow: 0 .22em .45em rgba(60, 0, 10, .5), inset 0 -.12em .22em rgba(110, 70, 0, .25);
+  cursor: default;
+  transition: transform .18s ease, box-shadow .18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.tile:nth-child(21) { grid-column: 2 / span 2; }
+
+.tile::before {                 /* gloss */
+  content: "";
+  position: absolute;
+  z-index: 2;
+  left: 7%; right: 7%; top: 4%; height: 46%;
+  border-radius: 22% 22% 40% 40% / 22% 22% 20% 20%;
+  background: linear-gradient(rgba(255, 255, 255, .45), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.tile::after {                  /* inner rim */
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: .12em;
+  border: 1px solid var(--rim);
+  border-radius: 16%;
+  pointer-events: none;
+}
+.tile span { position: relative; z-index: 3; }
+
+/* today: stays full brightness, every other day fades back
+   (only when a today exists, so outside December nothing is dimmed) */
+.tile.today { cursor: pointer; }
+.calendar:has(.today) .tile:not(.today) { opacity: .55; transition: opacity .18s ease, transform .18s ease, box-shadow .18s ease; }
+.calendar:has(.today) .tile:not(.today):hover { opacity: .8; }
+
+/* hover: same colors, lifted with a soft gold halo */
+.tile:hover,
+.tile:focus-visible {
+  outline: none;
+  transform: translateY(-.08em) scale(1.06);
+  box-shadow:
+    0 0 0 .07em rgba(255, 224, 138, .55),
+    0 0 .7em rgba(255, 214, 107, .55),
+    0 .35em .6em rgba(60, 0, 10, .45),
+    inset 0 -.12em .22em rgba(110, 70, 0, .25);
+}
+.tile:active { transform: translateY(0) scale(1.02); }
+
+/* ---------- message modal ---------- */
+.modal {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(50, 0, 12, .6);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity .25s ease;
+  cursor: pointer;
+}
+.modal[hidden] { display: none; }
+.modal.open { opacity: 1; }
+
+.card {
+  position: relative;
+  width: min(100%, 420px);
+  padding: 40px 32px;
+  text-align: center;
+  color: var(--num);
+  background: var(--gold);
+  border: 3px solid var(--rim);
+  border-radius: 28px;
+  box-shadow: 0 20px 50px rgba(40, 0, 8, .55), inset 0 -8px 16px rgba(110, 70, 0, .25);
+  transform: scale(.85);
+  transition: transform .3s cubic-bezier(.2, 1.4, .4, 1);
+}
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1px solid var(--rim);
+  border-radius: 21px;
+  pointer-events: none;
+}
+.card::before {
+  content: "";
+  position: absolute;
+  left: 4%; right: 4%; top: 3%; height: 40%;
+  border-radius: 24px 24px 50% 50% / 24px 24px 20% 20%;
+  background: linear-gradient(rgba(255, 255, 255, .4), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.modal.open .card { transform: scale(1); }
+
+.card-day {
+  position: relative;
+  margin: 0 0 14px;
+  font-size: 15px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  opacity: .8;
+}
+.card-message {
+  position: relative;
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile, .modal, .card { transition: none; }
+}
