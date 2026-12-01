@@ -1,38 +1,122 @@
-// Sample data: day i gets the first 50 * i characters of Lorem ipsum
-// (day 24 = 1200 characters). Replace MESSAGES with your own 24 messages
-// (index 0 is December 1st).
-const LOREM = [
-  "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor",
-  "incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud",
-  "exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure",
-  "dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.",
-  "Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt",
-  "mollit anim id est laborum. Sed ut perspiciatis unde omnis iste natus error sit",
-  "voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab",
-  "illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo. Nemo",
-  "enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia",
-  "consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. Neque porro",
-  "quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur, adipisci velit, sed",
-  "quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat",
-  "voluptatem. Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis",
-  "suscipit laboriosam, nisi ut aliquid ex ea commodi consequatur? Quis autem vel eum",
-  "iure reprehenderit qui in ea voluptate velit esse quam nihil molestiae consequatur,",
-  "vel illum qui dolorem eum fugiat quo voluptas nulla pariatur? At vero eos et accusamus",
-  "et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque",
-  "corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non",
-  "provident, similique sunt in culpa qui officia deserunt mollitia animi, id est laborum",
-  "et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio.",
-].join(" ");
-const MESSAGES = Array.from({ length: 24 }, (_, i) => LOREM.slice(0, 50 * (i + 1)));
+// Messages are not in this file. They are encrypted in messages.enc.json
+// (created by `node encrypt.mjs`) and decrypted here with the login and
+// password the visitor types into the popup. Nothing is ever saved.
+//
+// Everything is wrapped in a function so none of it (the decrypted messages,
+// the key, the decrypt helpers) can be reached from the browser console.
+// This makes peeking harder, not impossible: someone with the password can
+// still decrypt any day themselves from messages.enc.json.
+(() => {
+"use strict";
 
-// The current day of December, or null outside December.
-// For testing, open the page with ?day=8 to pretend it's December 8th.
-function currentDay() {
-  const override = new URLSearchParams(location.search).get("day");
-  if (override) return Number(override);
-  const now = new Date();
-  return now.getMonth() === 11 ? now.getDate() : null;
+// ---------- settings ----------
+
+const UNLOCK_HOUR = 7;               // a day's message opens at 7:00 …
+const TIME_ZONE = "Europe/Prague";   // … Prague time, wherever the visitor is
+
+// Development mode lets you add ?day=N to the address to pretend it's December N.
+//   "auto" → on when the page runs on your computer (localhost / 127.0.0.1),
+//            off everywhere else, e.g. on GitHub Pages. Leave it like this.
+//   false  → always off, also locally.
+//   true   → always on, also online. Never deploy with this: anyone could
+//            open any day with ?day=N.
+const DEV_MODE = "auto";
+
+const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const devMode = DEV_MODE === "auto" ? IS_LOCAL : DEV_MODE === true;
+
+// ---------- which day is "today" ----------
+
+// Day N opens at 7:00 Prague time on December N and stays open until 7:00 the
+// next day. Returns null outside December 1–24.
+// `now` is the server's time (see loadMessagesFile), not the visitor's clock.
+function currentDay(now) {
+  if (devMode) {
+    const override = new URLSearchParams(location.search).get("day");
+    if (override) return Number(override);
+  }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE, month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23",
+    }).formatToParts(now).map((p) => [p.type, Number(p.value)]),
+  );
+  if (parts.month !== 12) return null;
+  const day = parts.hour >= UNLOCK_HOUR ? parts.day : parts.day - 1;
+  return day >= 1 && day <= 24 ? day : null;
 }
+
+// Downloads messages.enc.json and takes the current time from the server's
+// Date header (GitHub Pages sends one with every response), so changing the
+// device clock does nothing. Falls back to the device clock only if the
+// header is missing.
+async function loadMessagesFile() {
+  const response = await fetch("messages.enc.json", { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const serverTime = Date.parse(response.headers.get("Date") ?? "");
+  return {
+    file: await response.json(),
+    now: Number.isNaN(serverTime) ? new Date() : new Date(serverTime),
+  };
+}
+
+// ---------- decryption (same parameters as encrypt.mjs) ----------
+
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+function deriveKey(file, login, password) {
+  return crypto.subtle
+    .importKey("raw", new TextEncoder().encode(`${login.trim()}\n${password}`), "PBKDF2", false, ["deriveKey"])
+    .then((baseKey) => crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: fromBase64(file.salt), iterations: file.iterations, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["decrypt"],
+    ));
+}
+
+// AES-GCM throws if the key is wrong, so a wrong login/password never "half works".
+async function decryptEntry(key, entry) {
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(entry.iv) }, key, fromBase64(entry.data));
+  return new TextDecoder().decode(plain);
+}
+
+let file = null;       // the encrypted messages file
+let today = null;      // today's day number (1–24) or null
+let messages = null;   // Map: day number → message. Only days 1 … today are ever
+                       // decrypted; future days stay encrypted. Memory only.
+
+async function decryptOpenDays(login, password) {
+  const key = await deriveKey(file, login, password);
+  await decryptEntry(key, file.check);                 // throws on a wrong login/password
+  const opened = new Map();
+  for (let day = 1; day <= (today ?? 0); day++) opened.set(day, await decryptEntry(key, file.days[day - 1]));
+  return opened;
+}
+
+// Asks for login and password with the browser's plain popup until they unlock
+// the messages, or the visitor cancels. Returns true when unlocked.
+async function unlock() {
+  if (messages) return true;
+  if (!file) {
+    alert("Could not load the messages. Please try again later.");
+    return false;
+  }
+  for (;;) {
+    const login = prompt("Login");
+    if (login === null) return false;
+    const password = prompt("Password");
+    if (password === null) return false;
+    try {
+      messages = await decryptOpenDays(login, password);
+      return true;
+    } catch {
+      alert("Wrong login or password.");
+    }
+  }
+}
+
+// ---------- calendar ----------
 
 const calendar = document.getElementById("calendar");
 const modal = document.getElementById("modal");
@@ -41,27 +125,47 @@ const paper = document.getElementById("paper");
 const paperInner = document.getElementById("paper-inner");
 const scrollDay = document.getElementById("scroll-day");
 const scrollMessage = document.getElementById("scroll-message");
-const today = currentDay();
+const tiles = [];
 let lastFocused = null;
 let closeTimer = null;
 
+// All tiles start inactive; today's is marked once the server time is known.
 for (let day = 1; day <= 24; day++) {
   const tile = document.createElement("button");
   tile.type = "button";
   tile.className = "tile";
   tile.innerHTML = `<span>${day}</span>`;
-
-  if (day === today) {
-    tile.classList.add("today");
-    tile.setAttribute("aria-label", `December ${day} — open today's message`);
-    tile.addEventListener("click", () => openMessage(day, tile));
-  } else {
-    tile.setAttribute("aria-label", `December ${day}`);
-    tile.setAttribute("aria-disabled", "true");
-  }
-
+  tile.setAttribute("aria-label", `December ${day}`);
+  tile.setAttribute("aria-disabled", "true");
   calendar.appendChild(tile);
+  tiles.push(tile);
 }
+
+function markToday(day) {
+  const tile = tiles[day - 1];
+  tile.classList.add("today");
+  tile.removeAttribute("aria-disabled");
+  tile.setAttribute("aria-label", `December ${day} — open today's message`);
+  // If the login popup was cancelled on load, clicking today's tile asks again.
+  tile.addEventListener("click", async () => {
+    if (await unlock()) openMessage(day, tile);
+  });
+}
+
+(async () => {
+  try {
+    const loaded = await loadMessagesFile();
+    file = loaded.file;
+    today = currentDay(loaded.now);
+  } catch {
+    today = currentDay(new Date());   // still show today's tile; unlock() reports the error
+  }
+  if (today) markToday(today);
+  // Ask for the login once the calendar has been painted behind the popup.
+  requestAnimationFrame(() => setTimeout(unlock, 50));
+})();
+
+// ---------- the papyrus scroll ----------
 
 // Each letter is its own span so the message can be "written" letter by letter
 // once the scroll has unrolled. The whole message takes at most ~1.6 s to write.
@@ -102,7 +206,7 @@ function openMessage(day, tile) {
   clearTimeout(closeTimer);
   lastFocused = tile;
   scrollDay.textContent = `December ${day}`;
-  inkText(scrollMessage, MESSAGES[day - 1]);
+  inkText(scrollMessage, messages.get(day));
   modal.hidden = false;            // visible but transparent, so it can be measured
   reserveHeight();
   void modal.offsetWidth;          // let the closed state render before animating
@@ -131,3 +235,5 @@ modal.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeMessage();
 });
+
+})();
