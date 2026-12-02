@@ -167,19 +167,58 @@ function markToday(day) {
 
 // ---------- the papyrus scroll ----------
 
+// A message is text with optional images written as ![description](url)
+// (encrypt.mjs turns local files into data: URLs). Whitespace around an image
+// is dropped; the image's own margins space it from the text.
+const IMAGE = /\s*!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)\s*/g;
+
+function parseMessage(text) {
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(IMAGE)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+    parts.push({ alt: m[1], src: m[2] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
+
 // Each letter is its own span so the message can be "written" letter by letter
-// once the scroll has unrolled. The whole message takes at most ~1.6 s to write.
-function inkText(el, text) {
+// once the scroll has unrolled. The text takes at most ~1.6 s to write; an image
+// fades in once the text before it has been written.
+// Returns the images, so the caller can wait for them before measuring.
+function inkText(el, message) {
   el.textContent = "";
-  el.setAttribute("aria-label", text);
-  const step = Math.min(45, 1600 / Math.max(text.length, 1));
-  [...text].forEach((ch, i) => {
-    const span = document.createElement("span");
-    span.textContent = ch;
-    span.setAttribute("aria-hidden", "true");
-    span.style.setProperty("--d", `${Math.round(i * step)}ms`);
-    el.appendChild(span);
-  });
+  const parts = parseMessage(message);
+  el.setAttribute("aria-label", parts.map((p) => p.text ?? p.alt).join(" "));
+  const letters = parts.reduce((n, p) => n + (p.text?.length ?? 0), 0);
+  const step = Math.min(45, 1600 / Math.max(letters, 1));
+  let delay = 0;
+  const images = [];
+  for (const part of parts) {
+    if (part.src) {
+      const img = document.createElement("img");
+      img.className = "scroll-image";
+      img.src = part.src;
+      img.alt = "";
+      img.setAttribute("aria-hidden", "true");
+      img.style.setProperty("--d", `${Math.round(delay)}ms`);
+      el.appendChild(img);
+      images.push(img);
+      delay += 300;
+      continue;
+    }
+    for (const ch of part.text) {
+      const span = document.createElement("span");
+      span.textContent = ch;
+      span.setAttribute("aria-hidden", "true");
+      span.style.setProperty("--d", `${Math.round(delay)}ms`);
+      el.appendChild(span);
+      delay += step;
+    }
+  }
+  return images;
 }
 
 // Ragged left/right papyrus edges: a clip-path with small random bites.
@@ -202,11 +241,13 @@ function reserveHeight() {
   scroll.style.setProperty("--full", `${curl * 2 + paperInner.offsetHeight - tuck}px`);
 }
 
-function openMessage(day, tile) {
+async function openMessage(day, tile) {
   clearTimeout(closeTimer);
   lastFocused = tile;
   scrollDay.textContent = `December ${day}`;
-  inkText(scrollMessage, messages.get(day));
+  const images = inkText(scrollMessage, messages.get(day));
+  // Images must have their size before the unrolled height is measured.
+  await Promise.all(images.map((img) => img.decode().catch(() => {})));
   modal.hidden = false;            // visible but transparent, so it can be measured
   reserveHeight();
   void modal.offsetWidth;          // let the closed state render before animating

@@ -40,6 +40,41 @@ if (!Array.isArray(messages) || messages.length !== 24 || !messages.every((m) =>
   fail("messages.json must be a JSON array of exactly 24 strings (index 0 = December 1).");
 }
 
+// Images: write ![description](images/photo.jpg) in a message. The file is read
+// from your computer (images/ is git-ignored) and put into the message itself as
+// a data: URL, so it is encrypted with that day's text and never published
+// readable. A full https:// address is left as a plain link instead.
+const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif" };
+const BIG_IMAGE = 400 * 1024;
+
+async function inlineImages(text, day) {
+  let out = "";
+  let last = 0;
+  for (const match of text.matchAll(IMAGE)) {
+    const [whole, alt, src] = match;
+    let url = src;
+    if (!/^(https:|data:)/i.test(src)) {
+      const ext = src.slice(src.lastIndexOf(".")).toLowerCase();
+      if (!MIME[ext]) fail(`December ${day}: ${src} is not a supported image (${Object.keys(MIME).join(", ")}).`);
+      let bytes;
+      try {
+        bytes = await readFile(src);
+      } catch {
+        fail(`December ${day}: image ${src} not found.`);
+      }
+      if (bytes.length > BIG_IMAGE) {
+        console.warn(`! December ${day}: ${src} is ${Math.round(bytes.length / 1024)} KB — consider resizing it, every visitor downloads all days.`);
+      }
+      url = `data:${MIME[ext]};base64,${bytes.toString("base64")}`;
+    }
+    out += text.slice(last, match.index) + `![${alt}](${url})`;
+    last = match.index + whole.length;
+  }
+  return out + text.slice(last);
+}
+messages = await Promise.all(messages.map((m, i) => inlineImages(m, i + 1)));
+
 const enc = new TextEncoder();
 const salt = crypto.getRandomValues(new Uint8Array(16));
 

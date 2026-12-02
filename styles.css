@@ -233,7 +233,23 @@ body {
   overflow-wrap: anywhere;
   white-space: pre-line;   /* "\n" in a message starts a new line */
 }
+/* images in a message: a soft-edged picture laid on the papyrus */
+.scroll-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 14px auto;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(70, 38, 5, .35);
+  opacity: 0;
+}
+.scroll-message > .scroll-image:first-child { margin-top: 4px; }
+.scroll-message > .scroll-image:last-child { margin-bottom: 0; }
 .scroll-message span { opacity: 0; }
+.modal.open .scroll-image {
+  animation: ink .8s ease forwards;
+  animation-delay: calc(1.45s + var(--d, 0ms));
+}
 .modal.open .scroll-message span {
   animation: ink .4s ease forwards;
   animation-delay: calc(1.45s + var(--d, 0ms));
@@ -248,6 +264,6 @@ body {
   .tile, .modal, .scroll, .paper-wrap, .curl .fibres,
   .modal.open, .modal.open .scroll, .modal.open .paper-wrap,
   .modal.open .curl.bottom .fibres { transition: none; }
-  .scroll-day, .scroll-message span { opacity: 1; }
-  .modal.open .scroll-day, .modal.open .scroll-message span { animation: none; }
+  .scroll-day, .scroll-message span, .scroll-image { opacity: 1; }
+  .modal.open .scroll-day, .modal.open .scroll-message span, .modal.open .scroll-image { animation: none; }
 }
