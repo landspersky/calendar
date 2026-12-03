@@ -92,6 +92,32 @@ body {
 }
 .tile:active { transform: translateY(0) scale(1.02); }
 
+/* day 24, the goal: sparkles float around the tile, partly outside it */
+.tile.goal { overflow: visible; }
+.goal .sparkle {
+  position: absolute;
+  z-index: 4;
+  width: .62em;
+  height: .62em;
+  pointer-events: none;
+  animation: twinkle 2.4s ease-in-out infinite;
+}
+.goal .sparkle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: #fffbea;
+  filter: drop-shadow(0 0 .05em rgba(110, 50, 0, .9)) drop-shadow(0 0 .15em rgba(255, 220, 120, .9));
+}
+.goal .s1 { top: -.34em; right: -.3em; width: .74em; height: .74em; }
+.goal .s2 { bottom: -.28em; left: -.26em; animation-delay: .6s; }
+.goal .s3 { top: 26%; left: -.34em; width: .4em; height: .4em; animation-delay: 1.2s; }
+.goal .s4 { bottom: 20%; right: -.34em; width: .44em; height: .44em; animation-delay: 1.8s; }
+@keyframes twinkle {
+  0%, 100% { opacity: .55; transform: scale(.7) rotate(0deg); }
+  50%      { opacity: 1;   transform: scale(1) rotate(20deg); }
+}
+
 /* ---------- message: papyrus scroll ----------
    Open:  overlay fades in → the rolled-up papyrus drops in → the bottom curl rolls
           down (spinning) and reveals the sheet → the text is written letter by letter.
@@ -264,6 +290,7 @@ body {
   .tile, .modal, .scroll, .paper-wrap, .curl .fibres,
   .modal.open, .modal.open .scroll, .modal.open .paper-wrap,
   .modal.open .curl.bottom .fibres { transition: none; }
+  .goal .sparkle { animation: none; }
   .scroll-day, .scroll-message span, .scroll-image { opacity: 1; }
   .modal.open .scroll-day, .modal.open .scroll-message span, .modal.open .scroll-image { animation: none; }
 }

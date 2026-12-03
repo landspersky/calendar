@@ -129,12 +129,21 @@ const tiles = [];
 let lastFocused = null;
 let closeTimer = null;
 
+// Four sparkles for day 24, each a four-pointed star.
+const SPARKLE_SVG = `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 0C54 36 64 46 100 50C64 54 54 64 50 100C46 64 36 54 0 50C36 46 46 36 50 0Z"/></svg>`;
+const SPARKLES = [1, 2, 3, 4].map((n) => `<i class="sparkle s${n}">${SPARKLE_SVG}</i>`).join("");
+
 // All tiles start inactive; today's is marked once the server time is known.
 for (let day = 1; day <= 24; day++) {
   const tile = document.createElement("button");
   tile.type = "button";
   tile.className = "tile";
   tile.innerHTML = `<span>${day}</span>`;
+  if (day === 24) {
+    // the goal: sparkles twinkle around the last tile (styled as .goal in styles.css)
+    tile.classList.add("goal");
+    tile.insertAdjacentHTML("beforeend", SPARKLES);
+  }
   tile.setAttribute("aria-label", `December ${day}`);
   tile.setAttribute("aria-disabled", "true");
   calendar.appendChild(tile);
