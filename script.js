@@ -11,10 +11,18 @@
 
 // ---------- settings ----------
 
-const UNLOCK_HOUR = 7;               // a day's message opens at 7:00 …
-const TIME_ZONE = "Europe/Prague";   // … Prague time, wherever the visitor is
+const TIME_ZONE = "Europe/Prague";   // all times are Prague time, wherever the visitor is
+const DEFAULT_OPENS = "07:00";       // a day opens at 7:00 on its date …
+const OPENS = {                      // … unless it's listed here (day: "HH:MM", 24-hour)
+  7: "00:00",
+};
+const CALENDAR_ENDS = "07:00";       // day 24 stays today until this time on December 25
 
-// Development mode lets you add ?day=N to the address to pretend it's December N.
+// Development mode lets you pretend it's another time, with the picker in the
+// top-right corner or in the address:
+//   ?day=8&hour=6  → December 8 at 6:00 Prague time (opening times apply, so
+//                    that is still day 7)
+//   ?day=8         → simply makes day 8 today
 //   "auto" → on when the page runs on your computer (localhost / 127.0.0.1),
 //            off everywhere else, e.g. on GitHub Pages. Leave it like this.
 //   false  → always off, also locally.
@@ -27,22 +35,48 @@ const devMode = DEV_MODE === "auto" ? IS_LOCAL : DEV_MODE === true;
 
 // ---------- which day is "today" ----------
 
-// Day N opens at 7:00 Prague time on December N and stays open until 7:00 the
-// next day. Returns null outside December 1–24.
+// The month, day, hour and minute of a moment on a Prague wall clock.
+function pragueTime(date) {
+  return Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE, month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23",
+    }).formatToParts(date).map((x) => [x.type, Number(x.value)]),
+  );
+}
+
+// The pretend time from ?day= and ?hour= in development mode, or null.
+function devTime() {
+  if (!devMode) return null;
+  const params = new URLSearchParams(location.search);
+  const day = Number(params.get("day"));
+  if (!Number.isInteger(day) || day < 1 || day > 24) return null;
+  const hourParam = params.get("hour");
+  const hour = Number(hourParam);
+  return { day, hour: hourParam !== null && Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null };
+}
+
+// Day N opens at its opening time (Prague time) on December N and stays today
+// until the next day opens; day 24 until CALENDAR_ENDS on December 25.
+// Returns null before day 1 opens and after the calendar ends.
 // `now` is the server's time (see loadMessagesFile), not the visitor's clock.
 function currentDay(now) {
-  if (devMode) {
-    const override = new URLSearchParams(location.search).get("day");
-    if (override) return Number(override);
+  let p = pragueTime(now);
+  const pretend = devTime();
+  if (pretend && pretend.hour === null) return pretend.day;     // ?day=N alone
+  if (pretend) p = { month: 12, day: pretend.day, hour: pretend.hour, minute: 0 };
+  // Compare Prague wall-clock times as numbers like 12_07_0000 (Dec 7, 00:00),
+  // so no time-zone arithmetic is needed.
+  const nowKey = ((p.month * 100 + p.day) * 100 + p.hour) * 100 + p.minute;
+  const moment = (day, time) => {
+    const [h, m] = time.split(":").map(Number);
+    return ((12 * 100 + day) * 100 + h) * 100 + m;
+  };
+  if (nowKey >= moment(25, CALENDAR_ENDS)) return null;
+  let today = null;
+  for (let day = 1; day <= 24; day++) {
+    if (nowKey >= moment(day, OPENS[day] ?? DEFAULT_OPENS)) today = day;
   }
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: TIME_ZONE, month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23",
-    }).formatToParts(now).map((p) => [p.type, Number(p.value)]),
-  );
-  if (parts.month !== 12) return null;
-  const day = parts.hour >= UNLOCK_HOUR ? parts.day : parts.day - 1;
-  return day >= 1 && day <= 24 ? day : null;
+  return today;
 }
 
 // Downloads messages.enc.json and takes the current time from the server's
@@ -173,6 +207,43 @@ function markPast(day) {
     if (await unlock()) openMessage(day, tile);
   });
 }
+
+// Development only: a small day/hour picker in the top-right corner. Picking
+// reloads the page with ?day= and ?hour= (see devTime).
+function addDevPicker() {
+  const pretend = devTime();
+  const option = (value, label, selected) =>
+    `<option value="${value}"${selected ? " selected" : ""}>${label}</option>`;
+  const panel = document.createElement("div");
+  panel.className = "dev-picker";
+  panel.innerHTML = `
+    <span>Dev</span>
+    <select aria-label="Pretend day">
+      ${option("", "Real time", !pretend)}
+      ${Array.from({ length: 24 }, (_, i) => option(i + 1, `Dec ${i + 1}`, pretend?.day === i + 1)).join("")}
+    </select>
+    <select aria-label="Pretend hour"${pretend ? "" : " disabled"}>
+      ${option("", "any hour", pretend?.hour === null)}
+      ${Array.from({ length: 24 }, (_, h) => option(h, `${String(h).padStart(2, "0")}:00`, pretend?.hour === h)).join("")}
+    </select>`;
+  const [daySelect, hourSelect] = panel.querySelectorAll("select");
+  const apply = () => {
+    const params = new URLSearchParams(location.search);
+    params.delete("day");
+    params.delete("hour");
+    if (daySelect.value) {
+      params.set("day", daySelect.value);
+      if (hourSelect.value !== "") params.set("hour", hourSelect.value);
+    }
+    const query = params.toString();
+    location.href = location.pathname + (query ? `?${query}` : "");
+  };
+  daySelect.addEventListener("change", apply);
+  hourSelect.addEventListener("change", apply);
+  document.body.appendChild(panel);
+}
+
+if (devMode) addDevPicker();
 
 (async () => {
   try {

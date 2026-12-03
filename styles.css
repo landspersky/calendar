@@ -92,6 +92,32 @@ body {
 }
 .tile:active { transform: translateY(0) scale(1.02); }
 
+/* development only: the day/hour picker in the top-right corner (script.js) */
+.dev-picker {
+  position: fixed;
+  z-index: 20;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(40, 0, 10, .75);
+  color: #fbe39a;
+  font: 12px/1 system-ui, sans-serif;
+}
+.dev-picker span { opacity: .7; letter-spacing: .06em; text-transform: uppercase; }
+.dev-picker select {
+  font: inherit;
+  color: #3a1f06;
+  background: #fbe9c4;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 4px;
+}
+.dev-picker select:disabled { opacity: .5; }
+
 /* past days: dimmed like the days to come, but openable, with a small red seal
    and a tick in the corner */
 .tile.past { cursor: pointer; }
