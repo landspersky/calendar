@@ -161,6 +161,19 @@ function markToday(day) {
   });
 }
 
+// Past days stay dimmed like the days still to come, but carry a small seal
+// with a tick and can be opened again (their messages are already decrypted).
+function markPast(day) {
+  const tile = tiles[day - 1];
+  tile.classList.add("past");
+  tile.insertAdjacentHTML("beforeend", `<i class="seal" aria-hidden="true"></i>`);
+  tile.removeAttribute("aria-disabled");
+  tile.setAttribute("aria-label", `December ${day} — open this day's message again`);
+  tile.addEventListener("click", async () => {
+    if (await unlock()) openMessage(day, tile);
+  });
+}
+
 (async () => {
   try {
     const loaded = await loadMessagesFile();
@@ -169,7 +182,10 @@ function markToday(day) {
   } catch {
     today = currentDay(new Date());   // still show today's tile; unlock() reports the error
   }
-  if (today) markToday(today);
+  if (today) {
+    markToday(today);
+    for (let day = 1; day < today; day++) markPast(day);
+  }
   // Ask for the login once the calendar has been painted behind the popup.
   requestAnimationFrame(() => setTimeout(unlock, 50));
 })();

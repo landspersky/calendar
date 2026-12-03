@@ -92,6 +92,25 @@ body {
 }
 .tile:active { transform: translateY(0) scale(1.02); }
 
+/* past days: dimmed like the days to come, but openable, with a small red seal
+   and a tick in the corner */
+.tile.past { cursor: pointer; }
+.past .seal {
+  position: absolute;
+  z-index: 4;
+  right: .14em;
+  bottom: .14em;
+  width: .52em;
+  height: .52em;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fbe39a;
+  background: radial-gradient(circle at 35% 30%, #c23650, #7a1526 70%);
+  box-shadow: 0 .03em .06em rgba(60, 0, 10, .5), inset 0 0 0 .04em rgba(255, 224, 138, .5);
+}
+.past .seal::before { content: "✓"; font: 700 .32em/1 Georgia, serif; }
+
 /* day 24, the goal: sparkles float around the tile, partly outside it.
    They are a still decoration and only start twinkling on December 24. */
 .tile.goal { overflow: visible; }
