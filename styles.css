@@ -92,7 +92,8 @@ body {
 }
 .tile:active { transform: translateY(0) scale(1.02); }
 
-/* day 24, the goal: sparkles float around the tile, partly outside it */
+/* day 24, the goal: sparkles float around the tile, partly outside it.
+   They are a still decoration and only start twinkling on December 24. */
 .tile.goal { overflow: visible; }
 .goal .sparkle {
   position: absolute;
@@ -117,6 +118,7 @@ body {
   0%, 100% { opacity: .55; transform: scale(.7) rotate(0deg); }
   50%      { opacity: 1;   transform: scale(1) rotate(20deg); }
 }
+.goal:not(.today) .sparkle { animation: none; }
 
 /* ---------- message: papyrus scroll ----------
    Open:  overlay fades in → the rolled-up papyrus drops in → the bottom curl rolls
