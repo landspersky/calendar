@@ -1,4 +1,7 @@
 # Secrets — never commit these
 .env
+.vscode/
 messages.json
 images/
+.ignore/
+.claude/
