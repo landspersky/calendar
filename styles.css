@@ -328,6 +328,25 @@ body {
   animation-delay: calc(1.45s + var(--d, 0ms));
 }
 
+/* formatting in a message (see parseMessage in script.js) */
+.scroll-message .b {                 /* 700 is the handwriting font's heaviest weight, */
+  font-weight: 700;                  /* so a thin outline in the text colour thickens it */
+  -webkit-text-stroke: .035em currentColor;
+}
+.scroll-message .i { font-style: italic; }
+.scroll-message span.h1,
+.scroll-message span.h2 {           /* a heading: a line of its own, in the deep red */
+  display: block;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #7a1526;
+  opacity: 1;                       /* only its letters fade in, not the line itself */
+}
+.modal.open .scroll-message span.h1,
+.modal.open .scroll-message span.h2 { animation: none; }
+.scroll-message span.h1 { font-size: 1.45em; margin: .1em 0 .3em; }
+.scroll-message span.h2 { font-size: 1.2em; margin: .2em 0 .2em; }
+
 @keyframes ink {
   from { opacity: 0; filter: blur(2px); }
   to   { opacity: 1; filter: none; }

@@ -263,32 +263,83 @@ if (devMode) addDevPicker();
 
 // ---------- the papyrus scroll ----------
 
-// A message is text with optional images written as ![description](url)
-// (encrypt.mjs turns local files into data: URLs). Whitespace around an image
-// is dropped; the image's own margins space it from the text.
+// A message is text with a little Markdown-style formatting:
+//   ![description](url)   an image (encrypt.mjs turns local files into data: URLs)
+//   # Heading             a heading line;  ## Smaller heading  a subheading
+//   **bold**  *italic*  ***both***
+//   \*  \#  \\            a literal *, # or \
+// A * with a space after it (as in "2 * 3") stays a plain asterisk.
+//
+// parseMessage turns it into a list of parts:
+//   { src, alt }                  an image
+//   { runs }                      text: runs are { text, b, i } with the same style
+//   { runs, heading: 1 | 2 }      a heading line
+// Whitespace around an image is dropped; the image's own margins space it from
+// the text. The line break right before and after a heading is dropped too,
+// because the heading is a line of its own anyway.
 const IMAGE = /\s*!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)\s*/g;
+const HEADING = /(^|\n)(#{1,2})[ \t]+([^\n]*)/g;
+const INLINE = /\\([\\*#])|\*\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*\*|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=\S)([\s\S]+?)(?<=\S)\*/g;
+
+function parseInline(text, b = false, i = false) {
+  const runs = [];
+  const add = (t, rb, ri) => {
+    const prev = runs[runs.length - 1];
+    if (prev && prev.b === rb && prev.i === ri) prev.text += t;
+    else if (t) runs.push({ text: t, b: rb, i: ri });
+  };
+  let last = 0;
+  for (const m of text.matchAll(INLINE)) {
+    add(text.slice(last, m.index), b, i);
+    if (m[1]) add(m[1], b, i);                                          // \* → *
+    else if (m[2]) parseInline(m[2], true, true).forEach((r) => add(r.text, r.b, r.i));
+    else if (m[3]) parseInline(m[3], true, i).forEach((r) => add(r.text, r.b, r.i));
+    else parseInline(m[4], b, true).forEach((r) => add(r.text, r.b, r.i));
+    last = m.index + m[0].length;
+  }
+  add(text.slice(last), b, i);
+  return runs;
+}
+
+function parseText(text, parts) {
+  let last = 0;
+  HEADING.lastIndex = 0;
+  for (let m; (m = HEADING.exec(text)); ) {
+    if (m.index > last) parts.push({ runs: parseInline(text.slice(last, m.index)) });
+    parts.push({ runs: parseInline(m[3]), heading: m[2].length });
+    const end = m.index + m[0].length;
+    last = text[end] === "\n" ? end + 1 : end;
+    HEADING.lastIndex = end;          // the line break after it may start the next heading
+  }
+  if (last < text.length) parts.push({ runs: parseInline(text.slice(last)) });
+}
 
 function parseMessage(text) {
   const parts = [];
   let last = 0;
   for (const m of text.matchAll(IMAGE)) {
-    if (m.index > last) parts.push({ text: text.slice(last, m.index) });
+    if (m.index > last) parseText(text.slice(last, m.index), parts);
     parts.push({ alt: m[1], src: m[2] });
     last = m.index + m[0].length;
   }
-  if (last < text.length) parts.push({ text: text.slice(last) });
+  if (last < text.length) parseText(text.slice(last), parts);
   return parts;
 }
 
+const plainText = (part) => part.alt ?? part.runs.map((r) => r.text).join("");
+
 // Each letter is its own span so the message can be "written" letter by letter
-// once the scroll has unrolled. The text takes at most ~1.6 s to write; an image
-// fades in once the text before it has been written.
+// once the scroll has unrolled. Bold and italic letters get the classes b / i,
+// a heading's letters sit in a line of their own (class h1 / h2), all styled in
+// styles.css. Letters are always inserted as plain text, never as HTML.
+// The text takes at most ~1.6 s to write; an image fades in once the text
+// before it has been written.
 // Returns the images, so the caller can wait for them before measuring.
 function inkText(el, message) {
   el.textContent = "";
   const parts = parseMessage(message);
-  el.setAttribute("aria-label", parts.map((p) => p.text ?? p.alt).join(" "));
-  const letters = parts.reduce((n, p) => n + (p.text?.length ?? 0), 0);
+  el.setAttribute("aria-label", parts.map(plainText).join(" "));
+  const letters = parts.reduce((n, p) => n + (p.runs ? plainText(p).length : 0), 0);
   const step = Math.min(45, 1600 / Math.max(letters, 1));
   let delay = 0;
   const images = [];
@@ -305,13 +356,24 @@ function inkText(el, message) {
       delay += 300;
       continue;
     }
-    for (const ch of part.text) {
-      const span = document.createElement("span");
-      span.textContent = ch;
-      span.setAttribute("aria-hidden", "true");
-      span.style.setProperty("--d", `${Math.round(delay)}ms`);
-      el.appendChild(span);
-      delay += step;
+    let target = el;
+    if (part.heading) {
+      target = document.createElement("span");
+      target.className = `h${part.heading}`;
+      target.setAttribute("aria-hidden", "true");
+      el.appendChild(target);
+    }
+    for (const run of part.runs) {
+      const style = [run.b && "b", run.i && "i"].filter(Boolean).join(" ");
+      for (const ch of run.text) {
+        const span = document.createElement("span");
+        span.textContent = ch;
+        if (style) span.className = style;
+        span.setAttribute("aria-hidden", "true");
+        span.style.setProperty("--d", `${Math.round(delay)}ms`);
+        target.appendChild(span);
+        delay += step;
+      }
     }
   }
   return images;
