@@ -316,10 +316,19 @@ body {
   box-shadow: 0 2px 8px rgba(70, 38, 5, .35);
   opacity: 0;
 }
-.scroll-message > .scroll-image:first-child { margin-top: 4px; }
-.scroll-message > .scroll-image:last-child { margin-bottom: 0; }
+/* a ```html block (see htmlBlock in script.js): fades in as a whole, like an image */
+.scroll-html {
+  margin: 14px 0;
+  white-space: normal;
+  opacity: 0;
+}
+.scroll-html img, .scroll-html video, .scroll-html iframe { max-width: 100%; }
+.scroll-html a { color: #8c1c2e; }
+.scroll-message > :is(.scroll-image, .scroll-html):first-child { margin-top: 4px; }
+.scroll-message > :is(.scroll-image, .scroll-html):last-child { margin-bottom: 0; }
 .scroll-message span { opacity: 0; }
-.modal.open .scroll-image {
+.modal.open .scroll-message .scroll-html span { opacity: 1; animation: none; }   /* only letters fade */
+.modal.open :is(.scroll-image, .scroll-html) {
   animation: ink .8s ease forwards;
   animation-delay: calc(1.45s + var(--d, 0ms));
 }
@@ -357,6 +366,7 @@ body {
   .modal.open, .modal.open .scroll, .modal.open .paper-wrap,
   .modal.open .curl.bottom .fibres { transition: none; }
   .goal .sparkle { animation: none; }
-  .scroll-day, .scroll-message span, .scroll-image { opacity: 1; }
-  .modal.open .scroll-day, .modal.open .scroll-message span, .modal.open .scroll-image { animation: none; }
+  .scroll-day, .scroll-message span, .scroll-image, .scroll-html { opacity: 1; }
+  .modal.open .scroll-day, .modal.open .scroll-message span, .modal.open .scroll-image,
+  .modal.open .scroll-html { animation: none; }
 }

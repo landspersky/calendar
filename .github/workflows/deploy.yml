@@ -32,7 +32,9 @@ jobs:
       - name: Collect site files
         run: |
           mkdir _site
-          cp index.html styles.css script.js messages.enc.json _site/
+          cp index.html styles.css components.js script.js messages.enc.json _site/
+          # encrypted voice notes etc. (only if there are any)
+          if [ -d attachments ]; then cp -r attachments _site/; fi
 
       - uses: actions/configure-pages@v5
 

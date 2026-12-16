@@ -120,13 +120,55 @@ let file = null;       // the encrypted messages file
 let today = null;      // today's day number (1–24) or null
 let messages = null;   // Map: day number → message. Only days 1 … today are ever
                        // decrypted; future days stay encrypted. Memory only.
+let key = null;        // the AES key, kept for decrypting attachments
 
 async function decryptOpenDays(login, password) {
-  const key = await deriveKey(file, login, password);
-  await decryptEntry(key, file.check);                 // throws on a wrong login/password
+  const k = await deriveKey(file, login, password);
+  await decryptEntry(k, file.check);                   // throws on a wrong login/password
   const opened = new Map();
-  for (let day = 1; day <= (today ?? 0); day++) opened.set(day, await decryptEntry(key, file.days[day - 1]));
+  for (let day = 1; day <= (today ?? 0); day++) opened.set(day, await decryptEntry(k, file.days[day - 1]));
+  key = k;
   return opened;
+}
+
+// ---------- attachments (voice notes, videos … see encrypt.mjs) ----------
+
+// encrypt.mjs puts each file a message uses into attachments/<id>.bin
+// (12-byte IV, then the AES-GCM ciphertext) and writes src="attachment:<id>:<type>"
+// in the message. The name is random-looking and only appears inside the
+// encrypted message, so nobody can tell which file belongs to which day.
+const ATTACHMENT = /attachment:([0-9a-f]{32}):([\w.+-]+\/[\w.+-]+)/g;
+const attachments = new Map();   // id → Promise of a blob: URL with the decrypted file
+
+function parseAttachment(value) {
+  const m = /^attachment:([0-9a-f]{32}):([\w.+-]+\/[\w.+-]+)$/.exec(value ?? "");
+  return m && { id: m[1], type: m[2] };
+}
+
+function loadAttachment({ id, type }) {
+  if (!attachments.has(id)) {
+    const url = fetch(`attachments/${id}.bin`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then((buffer) => crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: new Uint8Array(buffer, 0, 12) }, key, new Uint8Array(buffer, 12),
+      ))
+      .then((plain) => URL.createObjectURL(new Blob([plain], { type })));
+    url.catch(() => attachments.delete(id));           // try again next time
+    attachments.set(id, url);
+  }
+  return attachments.get(id);
+}
+
+// Right after login, today's attachments start downloading in the background,
+// so a voice note is usually ready by the time the scroll is opened. Past days'
+// attachments are only downloaded when their scroll is opened.
+function prefetchAttachments(day) {
+  for (const m of messages.get(day)?.matchAll(ATTACHMENT) ?? []) {
+    loadAttachment({ id: m[1], type: m[2] }).catch(() => {});
+  }
 }
 
 // Asks for login and password with the browser's plain popup until they unlock
@@ -144,6 +186,7 @@ async function unlock() {
     if (password === null) return false;
     try {
       messages = await decryptOpenDays(login, password);
+      if (today) prefetchAttachments(today);
       return true;
     } catch {
       alert("Wrong login or password.");
@@ -269,16 +312,20 @@ if (devMode) addDevPicker();
 //   # Heading             a heading line;  ## Smaller heading  a subheading
 //   **bold**  *italic*  ***both***
 //   \*  \#  \\            a literal *, # or \
+//   ```html               a block of HTML, e.g. <voice-note src="audio/x.mp3"></voice-note>
+//   …                     (components such as voice-note are defined in components.js)
+//   ```
 // A * with a space after it (as in "2 * 3") stays a plain asterisk.
 //
 // parseMessage turns it into a list of parts:
 //   { src, alt }                  an image
+//   { html }                      an HTML block
 //   { runs }                      text: runs are { text, b, i } with the same style
 //   { runs, heading: 1 | 2 }      a heading line
-// Whitespace around an image is dropped; the image's own margins space it from
-// the text. The line break right before and after a heading is dropped too,
+// Whitespace around an image or HTML block is dropped; its own margins space it
+// from the text. The line break right before and after a heading is dropped too,
 // because the heading is a line of its own anyway.
-const IMAGE = /\s*!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)\s*/g;
+const BLOCK = /\s*(?:!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)|```html[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```)\s*/g;
 const HEADING = /(^|\n)(#{1,2})[ \t]+([^\n]*)/g;
 const INLINE = /\\([\\*#])|\*\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*\*|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=\S)([\s\S]+?)(?<=\S)\*/g;
 
@@ -318,23 +365,47 @@ function parseText(text, parts) {
 function parseMessage(text) {
   const parts = [];
   let last = 0;
-  for (const m of text.matchAll(IMAGE)) {
+  for (const m of text.matchAll(BLOCK)) {
     if (m.index > last) parseText(text.slice(last, m.index), parts);
-    parts.push({ alt: m[1], src: m[2] });
+    parts.push(m[3] !== undefined ? { html: m[3] } : { alt: m[1], src: m[2] });
     last = m.index + m[0].length;
   }
   if (last < text.length) parseText(text.slice(last), parts);
   return parts;
 }
 
-const plainText = (part) => part.alt ?? part.runs.map((r) => r.text).join("");
+const plainText = (part) => part.alt ?? part.runs?.map((r) => r.text).join("") ?? "";
+
+// An HTML block, ready to insert. Attachments (src="attachment:…", written by
+// encrypt.mjs) are fetched and decrypted in the background; until then the
+// element has no src, and components such as voice-note show a loading state.
+function htmlBlock(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;                // inert: nothing loads or runs yet
+  for (const node of template.content.querySelectorAll("[src], [poster]")) {
+    for (const attr of ["src", "poster"]) {
+      const ref = parseAttachment(node.getAttribute(attr));
+      if (!ref) continue;
+      node.removeAttribute(attr);
+      loadAttachment(ref).then(
+        (url) => node.setAttribute(attr, url),
+        () => node.setAttribute("data-error", ""),
+      );
+    }
+  }
+  const box = document.createElement("div");
+  box.className = "scroll-html";
+  box.append(template.content);
+  return box;
+}
 
 // Each letter is its own span so the message can be "written" letter by letter
 // once the scroll has unrolled. Bold and italic letters get the classes b / i,
 // a heading's letters sit in a line of their own (class h1 / h2), all styled in
-// styles.css. Letters are always inserted as plain text, never as HTML.
-// The text takes at most ~1.6 s to write; an image fades in once the text
-// before it has been written.
+// styles.css. Letters are always inserted as plain text; only ```html blocks
+// are inserted as HTML.
+// The text takes at most ~1.6 s to write; an image or HTML block fades in once
+// the text before it has been written.
 // Returns the images, so the caller can wait for them before measuring.
 function inkText(el, message) {
   el.textContent = "";
@@ -354,6 +425,13 @@ function inkText(el, message) {
       img.style.setProperty("--d", `${Math.round(delay)}ms`);
       el.appendChild(img);
       images.push(img);
+      delay += 300;
+      continue;
+    }
+    if (part.html !== undefined) {
+      const box = htmlBlock(part.html);
+      box.style.setProperty("--d", `${Math.round(delay)}ms`);
+      el.appendChild(box);
       delay += 300;
       continue;
     }
@@ -417,6 +495,10 @@ async function openMessage(day, tile) {
 function closeMessage() {
   if (modal.hidden || !modal.classList.contains("open")) return;
   modal.classList.remove("open");  // the scroll rolls back up, then the overlay fades
+  // Stop anything still playing: plain audio/video, and components such as
+  // voice-note, which listen for this event.
+  for (const media of scrollMessage.querySelectorAll("audio, video")) media.pause();
+  document.dispatchEvent(new Event("scroll-closed"));
   closeTimer = setTimeout(() => { modal.hidden = true; }, 1050);
   lastFocused?.focus();
 }

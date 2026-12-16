@@ -5,3 +5,5 @@ messages.json
 images/
 .ignore/
 .claude/
+audio/
+video/
