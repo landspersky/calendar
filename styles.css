@@ -324,6 +324,14 @@ body {
 }
 .scroll-html img, .scroll-html video, .scroll-html iframe { max-width: 100%; }
 .scroll-html a { color: #8c1c2e; }
+
+.brown-box {
+  width: 120px;
+  aspect-ratio: 5 / 2;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: #583a30;
+}
 .scroll-message > :is(.scroll-image, .scroll-html):first-child { margin-top: 4px; }
 .scroll-message > :is(.scroll-image, .scroll-html):last-child { margin-bottom: 0; }
 .scroll-message span { opacity: 0; }
