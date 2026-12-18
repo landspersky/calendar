@@ -16,6 +16,7 @@ const DEFAULT_OPENS = "07:00";       // a day opens at 7:00 on its date …
 const OPENS = {                      // … unless it's listed here (day: "HH:MM", 24-hour)
   7: "00:00",
   16: "13:00",
+  19: "13:00",
 };
 const CALENDAR_ENDS = "07:00";       // day 24 stays today until this time on December 25
 
