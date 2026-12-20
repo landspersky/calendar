@@ -2,6 +2,7 @@
 //
 //   ```html
 //   <voice-note src="audio/day17.m4a" label="Listen to me"></voice-note>
+//   <video-note src="video/day20.mp4"></video-note>
 //   ```
 //
 // This file is public (anyone can see which components exist and how they
@@ -21,17 +22,8 @@
 const PLAY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>`;
 const PAUSE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>`;
 
-const STYLE = `
-  :host {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    max-width: 360px;
-    margin: 6px auto;
-    font-family: Caveat, "Segoe Script", "Bradley Hand", cursive;
-    color: #3a1f06;
-    text-align: left;
-  }
+// The red, seal-like play button, shared by voice-note and video-note.
+const SEAL_BUTTON = `
   button {
     flex: none;
     width: 52px;
@@ -48,9 +40,24 @@ const STYLE = `
   }
   button:hover:not(:disabled) { transform: scale(1.06); }
   button:active:not(:disabled) { transform: scale(.96); }
-  button:focus-visible, .line:focus-visible { outline: 2px solid #8c1c2e; outline-offset: 4px; }
+  button:focus-visible { outline: 2px solid #8c1c2e; outline-offset: 4px; }
   button:disabled { cursor: default; filter: grayscale(.6) opacity(.55); }
   svg { width: 24px; height: 24px; fill: currentColor; }
+`;
+
+const STYLE = `
+  :host {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: 360px;
+    margin: 6px auto;
+    font-family: Caveat, "Segoe Script", "Bradley Hand", cursive;
+    color: #3a1f06;
+    text-align: left;
+  }
+  ${SEAL_BUTTON}
+  .line:focus-visible { outline: 2px solid #8c1c2e; outline-offset: 4px; }
   .body { flex: 1; min-width: 0; }
   .label {
     margin: 0 0 2px;
@@ -192,5 +199,120 @@ class VoiceNote extends HTMLElement {
 }
 
 customElements.define("voice-note", VoiceNote);
+
+
+// ---------- <video-note src="…" poster="…"> ----------
+//
+// A video laid on the papyrus like a picture, with the same red play button in
+// the middle. Click it to play; click the video to pause (the button comes
+// back); double-click for full screen. The thumbnail is the poster image if
+// given, otherwise the video's first frame. Its shape follows the video;
+// a tall phone video is kept to 60 % of the screen height.
+// script.js sets src (and poster) once the encrypted files are decrypted;
+// until then a dark placeholder gently pulses.
+
+const VIDEO_STYLE = `
+  :host {
+    display: block;
+    margin: 6px auto;
+    font-family: Caveat, "Segoe Script", "Bradley Hand", cursive;
+    color: #3a1f06;
+  }
+  ${SEAL_BUTTON}
+  .frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    margin: 0 auto;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #2b1a10;
+    box-shadow: 0 2px 8px rgba(70, 38, 5, .35);
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  button {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    transition: transform .15s ease, filter .15s ease, opacity .2s ease;
+  }
+  :host([playing]) button { opacity: 0; pointer-events: none; }
+  :host([playing]) video { cursor: pointer; }
+  :host(:not([src])) .frame { animation: pulse 1.2s ease-in-out infinite alternate; }
+  .error { display: none; margin: 4px 0 0; font-size: 20px; opacity: .75; text-align: center; }
+  :host([data-error]) .error { display: block; }
+  :host([data-error]) .frame { animation: none; }
+  @keyframes pulse { from { opacity: .45; } to { opacity: .8; } }
+  @media (prefers-reduced-motion: reduce) {
+    :host(:not([src])) .frame { animation: none; }
+  }
+`;
+
+class VideoNote extends HTMLElement {
+  static observedAttributes = ["src", "poster"];
+
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>${VIDEO_STYLE}</style>
+      <div class="frame">
+        <video playsinline preload="auto"></video>
+        <button type="button" disabled aria-label="Play video">${PLAY_ICON}</button>
+      </div>
+      <p class="error">The video couldn't be loaded.</p>`;
+    this.frame = root.querySelector(".frame");
+    this.video = root.querySelector("video");
+    this.button = root.querySelector("button");
+
+    this.button.addEventListener("click", () => this.video.play());
+    this.video.addEventListener("click", () => this.video.pause());
+    this.video.addEventListener("dblclick", () => this.video.requestFullscreen?.());
+    this.video.addEventListener("play", () => this.toggleAttribute("playing", true));
+    this.video.addEventListener("pause", () => this.toggleAttribute("playing", false));
+    this.video.addEventListener("ended", () => this.toggleAttribute("playing", false));
+    this.video.addEventListener("loadedmetadata", () => {
+      // Take the video's own shape; tall videos get narrower instead of taller.
+      const { videoWidth: w, videoHeight: h } = this.video;
+      if (w && h) {
+        this.frame.style.aspectRatio = `${w} / ${h}`;
+        this.frame.style.width = `min(100%, calc(60svh * ${w / h}))`;
+      }
+      // Without a poster, show a frame from the very start as the thumbnail.
+      if (!this.video.poster && this.video.currentTime === 0) {
+        this.video.currentTime = Math.min(0.1, (this.video.duration || 1) / 2);
+      }
+    });
+    this.video.addEventListener("error", () => this.setAttribute("data-error", ""));
+
+    // script.js sends this when the scroll is closed.
+    this.onScrollClosed = () => this.video.pause();
+  }
+
+  connectedCallback() {
+    document.addEventListener("scroll-closed", this.onScrollClosed);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("scroll-closed", this.onScrollClosed);
+    this.video.pause();
+  }
+
+  attributeChangedCallback(name, _old, value) {
+    if (!value) return;
+    if (name === "poster") this.video.poster = value;
+    if (name === "src") {
+      this.video.src = value;
+      this.button.disabled = false;
+    }
+  }
+}
+
+customElements.define("video-note", VideoNote);
 
 })();
