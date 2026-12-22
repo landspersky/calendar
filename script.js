@@ -400,10 +400,11 @@ if (devMode) addDevPicker();
 //   { html }                      an HTML block
 //   { runs }                      text: runs are { text, b, i } with the same style
 //   { runs, heading: 1 | 2 }      a heading line
-// Whitespace around an image or HTML block is dropped; its own margins space it
-// from the text. The line break right before and after a heading is dropped too,
-// because the heading is a line of its own anyway.
-const BLOCK = /\s*(?:!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)|```html[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```)\s*/g;
+// Images, HTML blocks and headings are lines of their own, so line breaks around
+// them work like in plain text: the one ending the line before is just that
+// line's end, the one right after them is dropped, and every extra one is a
+// blank line (3 line breaks → 2 empty lines).
+const BLOCK = /[ \t]*(?:!\[([^\]]*)\]\(((?:data:image\/|https:)[^)\s]+)\)|```html[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```)[ \t]*(?:\r?\n)?/g;
 const HEADING = /(^|\n)(#{1,2})[ \t]+([^\n]*)/g;
 const INLINE = /\\([\\*#])|\*\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*\*|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=\S)([\s\S]+?)(?<=\S)\*/g;
 
@@ -431,7 +432,8 @@ function parseText(text, parts) {
   let last = 0;
   HEADING.lastIndex = 0;
   for (let m; (m = HEADING.exec(text)); ) {
-    if (m.index > last) parts.push({ runs: parseInline(text.slice(last, m.index)) });
+    const start = m.index + m[1].length;          // keep the line break before it
+    if (start > last) parts.push({ runs: parseInline(text.slice(last, start)) });
     parts.push({ runs: parseInline(m[3]), heading: m[2].length });
     const end = m.index + m[0].length;
     last = text[end] === "\n" ? end + 1 : end;
