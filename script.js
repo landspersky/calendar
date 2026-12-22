@@ -1,6 +1,6 @@
 // Messages are not in this file. They are encrypted in messages.enc.json
 // (created by `node encrypt.mjs`) and decrypted here with the login and
-// password the visitor types into the popup. Nothing is ever saved.
+// password the visitor types into the login card. Nothing is ever saved.
 //
 // Everything is wrapped in a function so none of it (the decrypted messages,
 // the key, the decrypt helpers) can be reached from the browser console.
@@ -171,27 +171,105 @@ function prefetchAttachments(day) {
   }
 }
 
-// Asks for login and password with the browser's plain popup until they unlock
-// the messages, or the visitor cancels. Returns true when unlocked.
+// ---------- login card ----------
+
+const loginDialog = document.getElementById("login");
+const loginForm = document.getElementById("login-form");
+const loginError = document.getElementById("login-error");
+const loginButton = loginForm.querySelector("button");
+const { login: loginInput, password: passwordInput } = loginForm.elements;
+let loginPending = null;   // the open login card's promise, so it's never shown twice
+
+// The tallest the visible area has been — anything less means a phone
+// keyboard is (still) covering part of the screen.
+let fullHeight = window.visualViewport?.height ?? 0;
+window.visualViewport?.addEventListener("resize", () => {
+  fullHeight = Math.max(fullHeight, window.visualViewport.height);
+});
+window.addEventListener("orientationchange", () => { fullHeight = 0; });
+
+// After login: take focus out of the fields so the phone closes its keyboard,
+// and wait (at most 0.7 s) until it has, so the scroll opens on a clear screen.
+function keyboardClosed() {
+  document.activeElement?.blur();
+  const vv = window.visualViewport;
+  if (!vv || vv.height >= fullHeight - 60) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      vv.removeEventListener("resize", check);
+      resolve();
+    };
+    const check = () => { if (vv.height >= fullHeight - 60) setTimeout(done, 50); };
+    const timer = setTimeout(done, 700);
+    vv.addEventListener("resize", check);
+  });
+}
+
+// Shows the login card until the login and password unlock the messages
+// (→ true) or the visitor closes it with Esc or a tap outside (→ false).
+function askLogin() {
+  loginError.textContent = "";
+  loginButton.disabled = false;
+  loginButton.textContent = "OK";
+  loginDialog.showModal();
+  (loginInput.value ? passwordInput : loginInput).focus();
+  return new Promise((resolve) => {
+    const finish = (ok) => {
+      loginForm.removeEventListener("submit", submit);
+      loginDialog.removeEventListener("close", cancel);
+      loginDialog.removeEventListener("click", outside);
+      if (loginDialog.open) loginDialog.close();
+      resolve(ok);
+    };
+    const cancel = () => finish(false);
+    // A tap on the dimmed backdrop targets the dialog itself, as does one on the
+    // card's padding — so check that it really was outside the card.
+    const outside = (e) => {
+      if (e.target !== loginDialog) return;
+      const r = loginDialog.getBoundingClientRect();
+      const inCard = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inCard) loginDialog.close();
+    };
+    const submit = async (e) => {
+      e.preventDefault();
+      if (loginButton.disabled) return;
+      loginButton.disabled = true;
+      loginButton.textContent = "Opening…";     // deriving the key takes a moment
+      loginError.textContent = "";
+      try {
+        messages = await decryptOpenDays(loginInput.value, passwordInput.value);
+        passwordInput.value = "";
+        if (today) prefetchAttachments(today);
+        finish(true);
+      } catch {
+        loginButton.disabled = false;
+        loginButton.textContent = "OK";
+        loginError.textContent = "Wrong login or password.";
+        passwordInput.value = "";
+        passwordInput.focus();
+        loginDialog.classList.remove("shake");
+        void loginDialog.offsetWidth;            // restart the shake
+        loginDialog.classList.add("shake");
+      }
+    };
+    loginForm.addEventListener("submit", submit);
+    loginDialog.addEventListener("close", cancel);   // Esc closes the dialog too
+    loginDialog.addEventListener("click", outside);
+  });
+}
+
+// Asks for the login once; returns true when the messages are unlocked.
 async function unlock() {
   if (messages) return true;
   if (!file) {
     alert("Could not load the messages. Please try again later.");
     return false;
   }
-  for (;;) {
-    const login = prompt("Login");
-    if (login === null) return false;
-    const password = prompt("Password");
-    if (password === null) return false;
-    try {
-      messages = await decryptOpenDays(login, password);
-      if (today) prefetchAttachments(today);
-      return true;
-    } catch {
-      alert("Wrong login or password.");
-    }
-  }
+  loginPending ??= askLogin().finally(() => { loginPending = null; });
+  const ok = await loginPending;
+  if (ok) await keyboardClosed();
+  return ok;
 }
 
 // ---------- calendar ----------
